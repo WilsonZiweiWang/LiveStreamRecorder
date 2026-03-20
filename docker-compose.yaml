@@ -2,12 +2,15 @@ version: '3.8'
 
 services:
   app:
-    image: ihmily/douyin-live-recorder:latest
+    # docker build -t douyin-live-recorder:local . && docker compose up -d && docker image prune -f
+    image: douyin-live-recorder:local
     environment:
       - TERM=xterm-256color
     tty: true
     stdin_open: true
     #build: .
+    ports:
+      - "8765:8765"
     volumes:
       - ./config:/app/config
       - ./logs:/app/logs

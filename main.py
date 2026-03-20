@@ -21,6 +21,8 @@ import re
 import shutil
 import random
 import uuid
+import json
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import urllib.request
 from urllib.error import URLError, HTTPError
@@ -85,6 +87,41 @@ def signal_handler(_signal, _frame):
 
 
 signal.signal(signal.SIGTERM, signal_handler)
+
+
+def _start_status_server(port: int = 8765) -> None:
+    class StatusHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == '/status':
+                now = datetime.datetime.now()
+                data = {
+                    "monitoring": monitoring,
+                    "recording": [
+                        {
+                            "name": name.split(" ", maxsplit=1)[-1], # 序号1 某主播 -> 某主播
+                            "quality": recording_time_list[name][1],
+                            "elapsed_seconds": int((now - recording_time_list[name][0]).total_seconds()),
+                        }
+                        for name in list(recording)
+                        if name in recording_time_list
+                    ],
+                }
+                body = json.dumps(data, ensure_ascii=False).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def log_message(self, *args):
+            pass  # suppress per-request console noise
+
+    server = HTTPServer(('0.0.0.0', port), StatusHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    logger.info(f"Status API listening on http://0.0.0.0:{port}/status")
 
 
 def display_info() -> None:
@@ -2146,6 +2183,7 @@ while True:
         logger.error(f"错误信息: {err} 发生错误的行数: {err.__traceback__.tb_lineno}")
 
     if first_run:
+        _start_status_server()
         t = threading.Thread(target=display_info, args=(), daemon=True)
         t.start()
         t2 = threading.Thread(target=adjust_max_request, args=(), daemon=True)
