@@ -99,6 +99,7 @@ def _start_status_server(port: int = 8765) -> None:
                     "recording": [
                         {
                             "name": name.split(" ", maxsplit=1)[-1], # 序号1 某主播 -> 某主播
+                            "url": recording_time_list[name][2],
                             "quality": recording_time_list[name][1],
                             "elapsed_seconds": int((now - recording_time_list[name][0]).total_seconds()),
                         }
@@ -160,7 +161,7 @@ def display_info() -> None:
                 no_repeat_recording = list(set(recording))
                 print(f"正在录制{len(no_repeat_recording)}个直播: ")
                 for recording_live in no_repeat_recording:
-                    rt, qa = recording_time_list[recording_live]
+                    rt, qa = recording_time_list[recording_live][:2]
                     have_record_time = now_time - rt
                     print(f"{recording_live}[{qa}] 正在录制中 {str(have_record_time).split('.')[0]}")
 
@@ -1242,7 +1243,7 @@ def start_record(url_data: tuple, count_variable: int = -1) -> None:
 
                                 recording.add(record_name)
                                 start_record_time = datetime.datetime.now()
-                                recording_time_list[record_name] = [start_record_time, record_quality_zh]
+                                recording_time_list[record_name] = [start_record_time, record_quality_zh, record_url]
                                 rec_info = f"\r{anchor_name} 准备开始录制视频: {full_path}"
                                 if show_url:
                                     re_plat = ('WinkTV', 'PandaTV', 'ShowRoom', 'CHZZK', 'Youtube')
@@ -1362,7 +1363,7 @@ def start_record(url_data: tuple, count_variable: int = -1) -> None:
                                         if flv_url:
                                             recording.add(record_name)
                                             start_record_time = datetime.datetime.now()
-                                            recording_time_list[record_name] = [start_record_time, record_quality_zh]
+                                            recording_time_list[record_name] = [start_record_time, record_quality_zh, record_url]
 
                                             download_success = direct_download_stream(
                                                 flv_url, save_file_path, record_name, record_url, platform
