@@ -537,6 +537,25 @@ def clean_name(input_text):
     return cleaned_name or '空白昵称'
 
 
+def derive_room_key(url):
+    """Return a filesystem-safe room identifier derived from the stream URL.
+
+    Takes the final non-empty path segment before any query string and
+    sanitizes it the same way clean_name does — but returns '' instead of a
+    fallback so callers can detect a missing key.
+    """
+    if not url:
+        return ''
+    segment = url.strip().rstrip('/').split('?')[0].split('/')[-1]
+    if not segment:
+        return ''
+    cleaned = re.sub(rstr, '_', segment.strip()).strip('_')
+    cleaned = cleaned.replace("（", "(").replace("）", ")")
+    if clean_emoji:
+        cleaned = utils.remove_emojis(cleaned, '_').strip('_')
+    return cleaned
+
+
 def get_quality_code(qn):
     QUALITY_MAPPING = {
         "原画": "OD",
@@ -1171,7 +1190,11 @@ def start_record(url_data: tuple, count_variable: int = -1) -> None:
 
                                     full_path = full_path.replace("\\", '/')
                                     if folder_by_author:
-                                        full_path = f'{full_path}/{anchor_name}'
+                                        room_key = derive_room_key(record_url)
+                                        if room_key:
+                                            full_path = f'{full_path}/{anchor_name}_{room_key}'
+                                        else:
+                                            full_path = f'{full_path}/{anchor_name}'
                                     if folder_by_time:
                                         full_path = f'{full_path}/{now[:10]}'
                                     if folder_by_title and port_info.get('title'):
