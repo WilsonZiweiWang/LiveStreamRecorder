@@ -21,6 +21,8 @@ import re
 import shutil
 import random
 import uuid
+import json
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import urllib.request
 from urllib.error import URLError, HTTPError
@@ -87,6 +89,42 @@ def signal_handler(_signal, _frame):
 signal.signal(signal.SIGTERM, signal_handler)
 
 
+def _start_status_server(port: int = 8765) -> None:
+    class StatusHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == '/status':
+                now = datetime.datetime.now()
+                data = {
+                    "monitoring": monitoring,
+                    "recording": [
+                        {
+                            "name": name.split(" ", maxsplit=1)[-1], # 序号1 某主播 -> 某主播
+                            "url": recording_time_list[name][2],
+                            "quality": recording_time_list[name][1],
+                            "elapsed_seconds": int((now - recording_time_list[name][0]).total_seconds()),
+                        }
+                        for name in list(recording)
+                        if name in recording_time_list
+                    ],
+                }
+                body = json.dumps(data, ensure_ascii=False).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def log_message(self, *args):
+            pass  # suppress per-request console noise
+
+    server = HTTPServer(('0.0.0.0', port), StatusHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    logger.info(f"Status API listening on http://0.0.0.0:{port}/status")
+
+
 def display_info() -> None:
     global start_display_time
     time.sleep(5)
@@ -123,7 +161,7 @@ def display_info() -> None:
                 no_repeat_recording = list(set(recording))
                 print(f"正在录制{len(no_repeat_recording)}个直播: ")
                 for recording_live in no_repeat_recording:
-                    rt, qa = recording_time_list[recording_live]
+                    rt, qa = recording_time_list[recording_live][:2]
                     have_record_time = now_time - rt
                     print(f"{recording_live}[{qa}] 正在录制中 {str(have_record_time).split('.')[0]}")
 
@@ -497,6 +535,25 @@ def clean_name(input_text):
     if clean_emoji:
         cleaned_name = utils.remove_emojis(cleaned_name, '_').strip('_')
     return cleaned_name or '空白昵称'
+
+
+def derive_room_key(url):
+    """Return a filesystem-safe room identifier derived from the stream URL.
+
+    Takes the final non-empty path segment before any query string and
+    sanitizes it the same way clean_name does — but returns '' instead of a
+    fallback so callers can detect a missing key.
+    """
+    if not url:
+        return ''
+    segment = url.strip().rstrip('/').split('?')[0].split('/')[-1]
+    if not segment:
+        return ''
+    cleaned = re.sub(rstr, '_', segment.strip()).strip('_')
+    cleaned = cleaned.replace("（", "(").replace("）", ")")
+    if clean_emoji:
+        cleaned = utils.remove_emojis(cleaned, '_').strip('_')
+    return cleaned
 
 
 def get_quality_code(qn):
@@ -1133,7 +1190,11 @@ def start_record(url_data: tuple, count_variable: int = -1) -> None:
 
                                     full_path = full_path.replace("\\", '/')
                                     if folder_by_author:
-                                        full_path = f'{full_path}/{anchor_name}'
+                                        room_key = derive_room_key(record_url)
+                                        if room_key:
+                                            full_path = f'{full_path}/{anchor_name}_{room_key}'
+                                        else:
+                                            full_path = f'{full_path}/{anchor_name}'
                                     if folder_by_time:
                                         full_path = f'{full_path}/{now[:10]}'
                                     if folder_by_title and port_info.get('title'):
@@ -1205,7 +1266,7 @@ def start_record(url_data: tuple, count_variable: int = -1) -> None:
 
                                 recording.add(record_name)
                                 start_record_time = datetime.datetime.now()
-                                recording_time_list[record_name] = [start_record_time, record_quality_zh]
+                                recording_time_list[record_name] = [start_record_time, record_quality_zh, record_url]
                                 rec_info = f"\r{anchor_name} 准备开始录制视频: {full_path}"
                                 if show_url:
                                     re_plat = ('WinkTV', 'PandaTV', 'ShowRoom', 'CHZZK', 'Youtube')
@@ -1325,7 +1386,7 @@ def start_record(url_data: tuple, count_variable: int = -1) -> None:
                                         if flv_url:
                                             recording.add(record_name)
                                             start_record_time = datetime.datetime.now()
-                                            recording_time_list[record_name] = [start_record_time, record_quality_zh]
+                                            recording_time_list[record_name] = [start_record_time, record_quality_zh, record_url]
 
                                             download_success = direct_download_stream(
                                                 flv_url, save_file_path, record_name, record_url, platform
@@ -2146,6 +2207,7 @@ while True:
         logger.error(f"错误信息: {err} 发生错误的行数: {err.__traceback__.tb_lineno}")
 
     if first_run:
+        _start_status_server()
         t = threading.Thread(target=display_info, args=(), daemon=True)
         t.start()
         t2 = threading.Thread(target=adjust_max_request, args=(), daemon=True)
